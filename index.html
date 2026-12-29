@@ -680,6 +680,9 @@ body{font-size:16.5px}
 .project-media .badge-featured,.project-media .badge-cat{z-index:1}
 .modal-media .modal-cover{width:100%;height:100%;object-fit:contain}
 .modal-media .modal-close{z-index:1}
+.view-only{width:100%;text-align:center;user-select:none;-webkit-touch-callout:none}
+.view-only canvas{display:block;max-width:100%;height:auto;margin:0 auto 12px}
+@media print{#fileLightbox{display:none!important}}
 </style>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 </head>
@@ -1144,7 +1147,7 @@ body{font-size:16.5px}
 <script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.16.0/firebase-database-compat.js"></script>
-
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
 /* ============================================================
    DATA — single source of truth.
@@ -1733,23 +1736,60 @@ function fileKindOf(url){
   if(/\.(png|jpe?g|gif|webp|svg)$/.test(clean)) return 'image';
   if(/\.pdf$/.test(clean)) return 'pdf';
   return 'other';
+function addWatermark(canvas){
+  const ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
+  ctx.save();
+  ctx.translate(w/2, h/2);
+  ctx.rotate(-Math.PI/6);
+  ctx.font = `600 ${Math.round(w/22)}px sans-serif`;
+  ctx.fillStyle = 'rgba(0,0,0,.14)';
+  ctx.textAlign = 'center';
+  for(let y = -h; y <= h; y += w/5) ctx.fillText('Gamil Mamdouh • View only', 0, y);
+  ctx.restore();
 }
-function openFilePreview(url, label){
+
+async function openFilePreview(url, label){
   if(!url) return;
-  const body = document.getElementById('fileLightboxBody');
-  const overlay = document.getElementById('fileLightbox');
-  const kind = fileKindOf(url);
-  if(kind === 'image'){
-    body.innerHTML = `<img src="${url}" alt="${label ? esc(label) : ''}">${label ? `<div class="file-lightbox-name">${esc(label)}</div>` : ''}`;
-  } else {
-    // data: URIs get converted to blob: URLs so the iframe (and the
-    // download link) actually work instead of being blocked.
-    const viewUrl = url.startsWith('data:') ? URL.createObjectURL(dataUrlToBlob(url)) : url;
-    body.innerHTML = `<iframe src="${viewUrl}" title="${label ? esc(label) : 'File preview'}"></iframe>
-      <a class="btn btn-ghost btn-sm" href="${viewUrl}" target="_blank" rel="noopener">Open in new tab / download</a>`;
+  const holder = el('div', 'view-only', 'Loading…');
+  document.getElementById('fileLightboxBody').replaceChildren(holder);
+  document.getElementById('fileLightbox').classList.add('open');
+  try{
+    if(fileKindOf(url) === 'image'){
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext('2d').drawImage(img, 0, 0);
+      addWatermark(canvas);
+      holder.replaceChildren(canvas);
+    } else {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const source = url.startsWith('data:')
+        ? { data: new Uint8Array(await dataUrlToBlob(url).arrayBuffer()) }
+        : { url };
+      const pdf = await pdfjsLib.getDocument({ ...source, isEvalSupported: false }).promise;
+      holder.textContent = '';
+      for(let n = 1; n <= pdf.numPages; n++){
+        const page = await pdf.getPage(n);
+        const viewport = page.getViewport({ scale: 1.5 });
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        holder.appendChild(canvas);
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        addWatermark(canvas);
+      }
+    }
+  }catch(err){
+    console.warn('Preview failed', err);
+    holder.textContent = 'Preview is not available.';
   }
-  overlay.classList.add('open');
 }
+
+['contextmenu','dragstart'].forEach(type =>
+  document.getElementById('fileLightbox').addEventListener(type, e => e.preventDefault()));
 function closeFileLightbox(){
   document.getElementById('fileLightbox').classList.remove('open');
   document.getElementById('fileLightboxBody').innerHTML = '';
