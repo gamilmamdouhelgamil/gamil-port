@@ -1735,7 +1735,7 @@ function fileKindOf(url){
   const clean = url.split('?')[0].toLowerCase();
   if(/\.(png|jpe?g|gif|webp|svg)$/.test(clean)) return 'image';
   if(/\.pdf$/.test(clean)) return 'pdf';
-  return 'other';
+  return 'other';}
 function addWatermark(canvas){
   const ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
   ctx.save();
